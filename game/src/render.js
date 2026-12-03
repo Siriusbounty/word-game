@@ -162,6 +162,60 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.ellipse(x, y - 2, 6, 10, 0, 0, Math.PI * 2);
     ctx.fill();
+    // The lantern marker: the glow wash alone does not say where the lantern
+    // stands in a still frame, so mark it (see drawLanternMarker).
+    drawLanternMarker(state);
+  }
+
+  // The lantern marker (patch, Kiko blind QA): in a still frame the glow wash
+  // alone does not say where the lantern stands, so mark it — a gold ring on
+  // the lantern's tile, a little lantern pictogram in the tile's corner, and
+  // a dashed ring on the edge of the lit region (clipped to the board, so it
+  // never strays onto the side panel).
+  function drawLanternMarker(state) {
+    const { x, y } = lanternPx(state.lantern);
+    const radius = glowRadius(state.light) * (TILE + GAP);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(BOARD_X - 8, BOARD_Y - 8, BOARD_PX + 16, BOARD_PX + 16);
+    ctx.clip();
+    ctx.setLineDash([12, 9]);
+    ctx.strokeStyle = 'rgba(242, 201, 76, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    // Gold ring on the lantern's own tile.
+    ctx.save();
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, TILE / 2 - 6, 0, Math.PI * 2);
+    ctx.stroke();
+    // A little lantern pictogram in the tile's top-left corner.
+    const lx = x - TILE / 2 + 21;
+    const ly = y - TILE / 2 + 21;
+    ctx.fillStyle = '#3a2a10';
+    roundRect(ctx, lx - 10, ly - 13, 20, 27, 4);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(lx - 6, ly - 13);
+    ctx.lineTo(lx - 6, ly + 14);
+    ctx.moveTo(lx + 6, ly - 13);
+    ctx.lineTo(lx + 6, ly + 14);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(lx, ly - 13, 6, Math.PI, 0);
+    ctx.stroke();
+    ctx.fillStyle = '#fff3c4';
+    ctx.beginPath();
+    ctx.arc(lx, ly + 1, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   function drawBoard(state, picked) {
