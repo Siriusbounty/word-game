@@ -150,8 +150,16 @@ function runGame() {
     }
     if (actions & ACTION_PAUSE) {
       if (screen === SCREEN_PLAY) {
-        screen = SCREEN_PAUSED;
-        announce('Paused.');
+        if (current.length === 0) {
+          screen = SCREEN_PAUSED;
+          announce('Paused.');
+        } else {
+          // Patch (3 Des): P is a letter of the word being built, not a pause
+          // request — without this, typing any word with a P (APPLE, PEOPLE,
+          // COMPLETE, …) paused the game and ate the letter. Pause still works
+          // on P whenever no word is being built.
+          typeLetter('P');
+        }
       } else if (screen === SCREEN_PAUSED) {
         screen = SCREEN_PLAY;
         announce('Playing.');
