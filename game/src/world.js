@@ -12,7 +12,7 @@
 import {
   BOARD, COMBO, GILDED_COUNT, LENGTH_BONUS, LETTER_BAG, LIGHT, NIGHT, WORD,
 } from './config.js';
-import { isWord, letterValue, wordLetterValue } from './words.js';
+import { isWord, letterValue, suggestWord, wordLetterValue } from './words.js';
 
 export const EVENT_ACCEPT = 1;
 export const EVENT_REJECT = 2;
@@ -103,6 +103,10 @@ export function createWorld(random, dictionary) {
     lastMessage: '',
     lastWord: '',
     lastPoints: 0,
+    /** Board indices of the last accepted word, in order — its fading trail on the board. */
+    lastPicks: [],
+    /** Game time of the last accepted word, for the trail's fade. */
+    lastWordTime: 0,
     over: false,
     time: 0,
   };
@@ -176,6 +180,8 @@ export function createWorld(random, dictionary) {
     state.lastMessage = 'Spell a word from the lit tiles.';
     state.lastWord = '';
     state.lastPoints = 0;
+    state.lastPicks = [];
+    state.lastWordTime = 0;
     state.over = false;
     state.time = 0;
     // Re-deal while the opening board holds no word at all in the light.
@@ -214,7 +220,12 @@ export function createWorld(random, dictionary) {
     }
     if (!isWord(word)) {
       state.streak = 0;
-      state.lastMessage = `"${word}" is not in the book. Try another word.`;
+      // A bare rejection teaches nothing: offer the nearest words in the
+      // book, so the player learns a valid word instead of guessing blind.
+      const suggestions = suggestWord(word, 2);
+      state.lastMessage = suggestions.length > 0
+        ? `"${word}" is not in the book. Try ${suggestions.join(' or ')}?`
+        : `"${word}" is not in the book. Try another word.`;
       return EVENT_REJECT;
     }
     if (state.usedSet.has(word)) {
@@ -233,6 +244,8 @@ export function createWorld(random, dictionary) {
     state.usedWords.push({ word, points });
     state.lastWord = word;
     state.lastPoints = points;
+    state.lastPicks = [...picks];
+    state.lastWordTime = state.time;
     if (word.length > state.longestWord.length) state.longestWord = word;
     if (points > state.bestWordScore) {
       state.bestWordScore = points;
