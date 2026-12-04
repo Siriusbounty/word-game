@@ -47,6 +47,59 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// The flame's flicker, as a pure function of game time: a few slow sines, so
+// the flame is alive in live play yet the same seed always paints the same
+// frame — no Math.random, no wall clock in the picture itself.
+function flameFlicker(t) {
+  return Math.sin(t * 7.3) * 0.5 + Math.sin(t * 13.7 + 1.3) * 0.3 + Math.sin(t * 3.1 + 2.1) * 0.2;
+}
+
+/**
+ * A living flame at (x, y), `scale` times the lantern's flame: a warm glow,
+ * a teardrop body that sways and stretches with the flicker, and a bright core.
+ */
+function drawFlame(ctx, x, y, scale, t) {
+  const flick = flameFlicker(t);
+  const sway = Math.sin(t * 5.1 + 0.7) * 1.6 * scale;
+  const h = 11 * scale * (1 + 0.1 * flick);
+  const w = 6.5 * scale * (1 - 0.05 * flick);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const glow = ctx.createRadialGradient(x + sway, y, 2, x + sway, y, 26 * scale);
+  glow.addColorStop(0, 'rgba(255, 220, 130, 0.95)');
+  glow.addColorStop(0.5, 'rgba(255, 150, 50, 0.55)');
+  glow.addColorStop(1, 'rgba(255, 120, 40, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(x + sway, y, 26 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#ffb347';
+  ctx.beginPath();
+  ctx.ellipse(x + sway, y - 2 * scale, w, h, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff3c4';
+  ctx.beginPath();
+  ctx.ellipse(x + sway, y + scale, w * 0.55, h * 0.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** A small wax candle with a living flame, standing on `baseY`. */
+function drawCandle(ctx, cx, baseY, scale, t) {
+  ctx.fillStyle = '#f5efe2';
+  roundRect(ctx, cx - 8 * scale, baseY - 24 * scale, 16 * scale, 24 * scale, 4 * scale);
+  ctx.fill();
+  ctx.fillStyle = '#d8cdb4';
+  ctx.fillRect(cx - 8 * scale, baseY - 6 * scale, 16 * scale, 6 * scale);
+  ctx.strokeStyle = '#3a2a10';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx, baseY - 24 * scale);
+  ctx.lineTo(cx, baseY - 28 * scale);
+  ctx.stroke();
+  drawFlame(ctx, cx, baseY - 30 * scale, scale, t);
+}
+
 function text(ctx, str, x, y, size, color, weight = 600, align = 'left') {
   ctx.fillStyle = color;
   ctx.font = `${weight} ${size}px ${FONT}`;
@@ -111,7 +164,7 @@ export function createRenderer(canvas) {
     roundRect(ctx, left, top, TILE, TILE, 14);
     ctx.fill();
     ctx.lineWidth = picked ? 3 : 2;
-    ctx.strokeStyle = gilded ? PALETTE.gold : lit ? PALETTE.tileLitEdge : PALETTE.tileDimEdge;
+    ctx.strokeStyle = picked ? PALETTE.gold : gilded ? PALETTE.gold : lit ? PALETTE.tileLitEdge : PALETTE.tileDimEdge;
     ctx.stroke();
     if (gilded) {
       ctx.fillStyle = PALETTE.gold;
@@ -146,22 +199,8 @@ export function createRenderer(canvas) {
     ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    // The lantern itself: a little flame.
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const flame = ctx.createRadialGradient(x, y, 2, x, y, 26);
-    flame.addColorStop(0, 'rgba(255, 220, 130, 0.95)');
-    flame.addColorStop(0.5, 'rgba(255, 150, 50, 0.55)');
-    flame.addColorStop(1, 'rgba(255, 120, 40, 0)');
-    ctx.fillStyle = flame;
-    ctx.beginPath();
-    ctx.arc(x, y, 26, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = '#fff3c4';
-    ctx.beginPath();
-    ctx.ellipse(x, y - 2, 6, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // The lantern itself: a living flame, flickering with game time.
+    drawFlame(ctx, x, y, 1, state.time);
     // The lantern marker: the glow wash alone does not say where the lantern
     // stands in a still frame, so mark it (see drawLanternMarker).
     drawLanternMarker(state);
@@ -218,7 +257,55 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
-  function drawBoard(state, picked) {
+  // The trail of the last accepted word: a soft gold line through the tiles
+  // it was spelled from, fading over five seconds of game time so the board
+  // never stays marked — and so a still frame taken just after a word still
+  // shows where the light just travelled.
+  function drawLastWordTrail(state) {
+    const picks = state.lastPicks || [];
+    if (picks.length < 2) return;
+    const age = state.time - (state.lastWordTime || 0);
+    const fade = Math.max(0, 1 - age / 5);
+    if (fade <= 0) return;
+    ctx.save();
+    ctx.strokeStyle = `rgba(242, 201, 76, ${(0.5 * fade).toFixed(3)})`;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const first = tileCenter(picks[0]);
+    ctx.moveTo(first.x, first.y);
+    for (let i = 1; i < picks.length; i += 1) {
+      const p = tileCenter(picks[i]);
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // The word being built, as a path: a bright gold line joining its tiles in
+  // order, over the gold-outlined picked tiles, so the player sees the word's
+  // shape on the board — not just its letters in the side panel.
+  function drawCurrentPath(current) {
+    if (current.length < 2) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(242, 201, 76, 0.95)';
+    ctx.lineWidth = 5;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const first = tileCenter(current[0]);
+    ctx.moveTo(first.x, first.y);
+    for (let i = 1; i < current.length; i += 1) {
+      const p = tileCenter(current[i]);
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBoard(state, current) {
+    const picked = new Set(current);
     const lit = [];
     const radius = glowRadius(state.light);
     for (let r = 0; r < BOARD.rows; r += 1) {
@@ -228,6 +315,8 @@ export function createRenderer(canvas) {
     }
     for (let i = 0; i < state.tiles.length; i += 1) drawTile(state, i, lit[i], picked.has(i));
     drawGlow(state);
+    drawLastWordTrail(state);
+    drawCurrentPath(current);
     return lit;
   }
 
@@ -308,7 +397,7 @@ export function createRenderer(canvas) {
     // A living board behind the panel, dimmed.
     ctx.save();
     ctx.globalAlpha = 0.35;
-    drawBoard(state, new Set());
+    drawBoard(state, []);
     ctx.restore();
     ctx.fillStyle = 'rgba(10, 8, 14, 0.72)';
     ctx.fillRect(0, 0, W, H);
@@ -323,6 +412,10 @@ export function createRenderer(canvas) {
     ctx.strokeStyle = PALETTE.gold;
     ctx.stroke();
     let y = py + 70;
+    // Two lit candles flanking the title: the cover's flames are alive,
+    // flickering with game time, so the first frame already says "candle".
+    drawCandle(ctx, px + 130, y, 1, state.time);
+    drawCandle(ctx, px + pw - 130, y, 1, state.time);
     text(ctx, 'WICK & WORD', px + pw / 2, y, 54, PALETTE.text, 800, 'center');
     y += 32;
     text(ctx, 'a word game about keeping one small light alive', px + pw / 2, y, 19, PALETTE.muted, 500, 'center');
@@ -400,8 +493,7 @@ export function createRenderer(canvas) {
       return;
     }
     drawTopBar(state);
-    const picked = new Set(current);
-    drawBoard(state, picked);
+    drawBoard(state, current);
     drawPanel(state, current, best);
     if (screen === SCREEN_OVER) drawOver(state, best);
     else if (screen === SCREEN_PAUSED) drawPaused();
