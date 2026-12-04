@@ -332,6 +332,57 @@ export function isWord(word) {
   return WORDS.has(upper);
 }
 
+/** Levenshtein edit distance between two short words (plain DP; words are <= 8 letters). */
+function editDistance(a, b) {
+  const prev = [];
+  for (let j = 0; j <= b.length; j += 1) prev[j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    let corner = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const above = prev[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, corner + cost);
+      corner = above;
+    }
+  }
+  return prev[b.length];
+}
+
+/** Length of the longest shared prefix of two words. */
+function commonPrefix(a, b) {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n += 1;
+  return n;
+}
+
+/**
+ * Suggest up to `max` dictionary words for a rejected `word`: the nearest by
+ * edit distance (at most 2 away), preferring a shared prefix and a similar
+ * length, then alphabetical order. A pure function of the word and the
+ * dictionary, so the same rejection always suggests the same words.
+ */
+export function suggestWord(word, max = 3) {
+  if (typeof word !== 'string') return [];
+  const upper = word.toUpperCase().replace(/[^A-Z]/g, '');
+  if (upper.length < WORD.minLength) return [];
+  const scored = [];
+  for (const candidate of WORDS) {
+    if (candidate === upper) continue;
+    const dist = editDistance(upper, candidate);
+    if (dist > 2) continue;
+    scored.push({
+      word: candidate,
+      dist,
+      prefix: commonPrefix(upper, candidate),
+      lenDiff: Math.abs(candidate.length - upper.length),
+    });
+  }
+  scored.sort((a, b) => a.dist - b.dist || b.prefix - a.prefix
+    || a.lenDiff - b.lenDiff || (a.word < b.word ? -1 : a.word > b.word ? 1 : 0));
+  return scored.slice(0, max).map((s) => s.word);
+}
+
 /** The point value of one letter. */
 export function letterValue(letter) {
   return LETTER_VALUES[letter] ?? 1;
